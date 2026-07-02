@@ -362,73 +362,169 @@ class Predictor:
         if verbose:
             print(f"  {roman:<28} → {result:<20} [MODEL]")
         return result
+    
+        
+    def suggest_words(
+        self,
+        roman: str,
+        top_k: int = 5,
+        use_beam: bool = True
+    ) -> list[dict]:
 
-    # ── Sentence transliteration ─────────────────────────────────────────────
-    def translate(self, text: str, use_beam: bool = True,
-                  verbose: bool = False) -> str:
-        """Transliterate a Roman Nepali sentence to Devanagari."""
-        if not text or not text.strip():
-            return text
+        w = roman.lower().strip()
 
-        tokens = self._tokenise(text)
-        if verbose:
-            print(f"\nInput : {text}")
-            print("─" * 55)
-        out: list[str] = []
-        for kind, val in tokens:
-            if kind == "word":
-                out.append(self._word(val, use_beam=use_beam, verbose=verbose))
-            elif kind == "number":
-                out.append(val.translate(_DIGIT))
-            elif kind == "space":
-                out.append(" ")
-            elif kind == "punct":
-                out.append(_PUNCT.get(val, val))
-            else:
-                out.append(val)
-        result = "".join(out).strip()
-        if verbose:
-            print("─" * 55)
-            print(f"Output: {result}\n")
-        return result
+        if not w:
+            return []
 
-    def translate_batch(self, texts: list[str], use_beam: bool = True) -> list[str]:
-        return [self.translate(t, use_beam=use_beam) for t in texts]
+        suggestions = []
 
-    # ── Tokeniser ─────────────────────────────────────────────────────────────
-    @staticmethod
-    def _tokenise(text: str) -> list[tuple[str, str]]:
-        tokens: list[tuple[str, str]] = []
-        buf: list[str] = []
+        # Exact dictionary match
+        if w in self.word_dict:
+            suggestions.append({
+                "word": self.word_dict[w],
+                "score": 1.0,
+                "source": "DICT"
+            })
 
-        def flush():
-            if buf:
-                tokens.append(("word", "".join(buf)))
-                buf.clear()
+        # Spell candidates
+        max_dist = 2
 
-        for ch in text:
-            if ch.isalpha() or ch == "'":
-                buf.append(ch)
-            else:
-                flush()
-                if ch.isdigit():
-                    tokens.append(("number", ch))
-                elif ch == " ":
-                    tokens.append(("space", " "))
-                elif ch in ".!?,;:":
-                    tokens.append(("punct", ch))
+        for L in range(
+            max(1, len(w) - max_dist),
+            len(w) + max_dist + 1
+        ):
+
+            for cand in self._vocab_by_len.get(L, []):
+
+                dist = _lev(w, cand)
+
+                if dist <= max_dist:
+
+                    similarity = (
+                        1 - (
+                            dist / max(len(w), 1)
+                        )
+                    )
+
+                    if similarity < 0.5:
+                        continue
+
+                    suggestions.append({
+                        "word": self.word_dict[cand],
+                        "score": similarity * 0.8,
+                        "source": "SPELL"
+                    })
+
+        # Neural prediction
+        try:
+
+            prediction = self._word(
+                w,
+                use_beam=use_beam
+            )
+
+            suggestions.append({
+                "word": prediction,
+                "score": 0.9,
+                "source": "MODEL"
+            })
+
+        except Exception:
+            pass
+
+        # Remove duplicates
+        seen = set()
+
+        unique = []
+
+        suggestions = sorted(
+            suggestions,
+            key=lambda x: x["score"],
+            reverse=True
+        )
+
+        for item in suggestions:
+
+            if item["word"] not in seen:
+
+                seen.add(
+                    item["word"]
+                )
+
+                unique.append(
+                    item
+                )
+
+        return unique[:top_k]
+
+
+
+        # ── Sentence transliteration ─────────────────────────────────────────────
+        def translate(self, text: str, use_beam: bool = True,
+                    verbose: bool = False) -> str:
+            """Transliterate a Roman Nepali sentence to Devanagari."""
+            if not text or not text.strip():
+                return text
+
+            tokens = self._tokenise(text)
+            if verbose:
+                print(f"\nInput : {text}")
+                print("─" * 55)
+            out: list[str] = []
+            for kind, val in tokens:
+                if kind == "word":
+                    out.append(self._word(val, use_beam=use_beam, verbose=verbose))
+                elif kind == "number":
+                    out.append(val.translate(_DIGIT))
+                elif kind == "space":
+                    out.append(" ")
+                elif kind == "punct":
+                    out.append(_PUNCT.get(val, val))
                 else:
-                    tokens.append(("other", ch))
-        flush()
+                    out.append(val)
+            result = "".join(out).strip()
+            if verbose:
+                print("─" * 55)
+                print(f"Output: {result}\n")
+            return result
 
-        # Merge consecutive digits
-        merged: list[list] = []
-        for k, v in tokens:
-            if merged and merged[-1][0] == "number" and k == "number":
-                merged[-1][1] += v
-            else:
-                merged.append([k, v])
-        return [(k, v) for k, v in merged]
+        def translate_batch(self, texts: list[str], use_beam: bool = True) -> list[str]:
+            return [self.translate(t, use_beam=use_beam) for t in texts]
+
+        # ── Tokeniser ─────────────────────────────────────────────────────────────
+        @staticmethod
+        def _tokenise(text: str) -> list[tuple[str, str]]:
+            tokens: list[tuple[str, str]] = []
+            buf: list[str] = []
+
+            def flush():
+                if buf:
+                    tokens.append(("word", "".join(buf)))
+                    buf.clear()
+
+            for ch in text:
+                if ch.isalpha() or ch == "'":
+                    buf.append(ch)
+                else:
+                    flush()
+                    if ch.isdigit():
+                        tokens.append(("number", ch))
+                    elif ch == " ":
+                        tokens.append(("space", " "))
+                    elif ch in ".!?,;:":
+                        tokens.append(("punct", ch))
+                    else:
+                        tokens.append(("other", ch))
+            flush()
+
+            # Merge consecutive digits
+            merged: list[list] = []
+            for k, v in tokens:
+                if merged and merged[-1][0] == "number" and k == "number":
+                    merged[-1][1] += v
+                else:
+                    merged.append([k, v])
+            return [(k, v) for k, v in merged]
 
 
 # ── Evaluation helper ─────────────────────────────────────────────────────────
@@ -535,7 +631,26 @@ def main() -> None:
                 break
             if not line:
                 continue
-            print(f"Nepali : {predictor.translate(line, use_beam=use_beam)}\n")
+            results = predictor.suggest_words(
+            line,
+            top_k=5)
+            print("\nSuggestions")
+            print("─"*30)
+
+            for i,item in enumerate(
+             results,
+             1
+            ):
+
+             print(
+        f"{i}. {item['word']} "
+        f"({item['score']:.3f}) "
+        f"[{item['source']}]"
+    )
+
+            print()
+            # print(f"Nepali : {predictor.translate(line, use_beam=use_beam)}\n")
+                
         return
 
     if args.text:

@@ -215,7 +215,8 @@ def beam_search(
     beam_width:         int   = 5,
     max_len:            int   = 0,
     len_penalty:        float = 0.6,
-    repetition_penalty: float = 1.3,
+    repetition_penalty: float = 1.3,\
+    return_all:         bool  = False,
 ) -> list[int]:
     """
     Beam search with repetition penalty and source-relative length cap.
@@ -276,8 +277,12 @@ def beam_search(
     if completed:
         completed.sort(key=lambda x: x[0], reverse=True)
         return completed[0][1]
-
-    return beams[0][1][1:] if beams else []
+    
+    if return_all:
+        return beams[:beam_width]
+    
+    return beams[0][0]
+    # return beams[0][1][1:] if beams else []
 
 
 def count_parameters(model: nn.Module) -> int:
