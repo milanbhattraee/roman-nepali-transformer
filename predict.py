@@ -3,11 +3,12 @@
 predict.py — Production inference for Roman Nepali → Devanagari
 
 Loads the trained model from models/ and transliterates Roman Nepali text
-using three layers in order:
+using a known-word dictionary, optional typo correction, and the neural model:
 
-  Layer 1 — Dictionary  : exact match from training data  (100% accurate)
-  Layer 2 — Spell fix   : edit-distance correction for typos
+  Layer 1 — Dictionary  : exact match from training data
+  Layer 2 — Spell fix   : optional edit-distance correction for typos
   Layer 3 — Neural model: beam search for unseen words
+  Layer 4 — Transliteration rules: last resort if the model returns nothing
 
 Usage
 ─────
@@ -68,6 +69,171 @@ CHAT_SHORTCUTS: dict[str, str] = {
     "hoina":   "होइन",
 }
 
+_COMMON_WORD_OVERRIDES = {
+    "sanchai": "सञ्चै",
+    "hunuhunchha": "हुनुहुन्छ",
+    "khana": "खाना",
+    "khanu": "खानु",
+    "vayo": "भयो",
+    "bhayo": "भयो",
+    "aayo": "आयो",
+    "ma": "मा",
+    "ghar": "घर",
+    "sabai": "सबै",
+    "lai": "लाई",
+    "kasto": "कस्तो",
+    "ramro": "राम्रो",
+    "aama": "आमा",
+    "aaja": "आज",
+    "bholi": "भोलि",
+    "bata": "बाट",
+    "naya": "नयाँ",
+    "suru": "सुरु",
+    "chiya": "चिया",
+    "na": "न",
+    "ta": "त",
+    "bhetumla": "भेटौँला",
+    "hai": "है",
+    "jadaichhau": "जाँदैछौ",
+    "cha": "छ",
+    "chha": "छ",
+    "hudai": "हुँदै",
+    "hunchha": "हुन्छ",
+    "bichar": "विचार",
+    "parchha": "पर्छ",
+    "parcha": "पर्छ",
+    "jana": "जानु",
+    "project": "प्रोजेक्ट",
+    "code": "कोड",
+    "run": "रन",
+    "laptop": "ल्यापटप",
+    "ali": "अलि",
+    "database": "डाटाबेस",
+    "error": "एरर",
+    "vau": "भाउ",
+    "badhyo": "बढ्यो",
+    "ghatyo": "घट्यो",
+    "paisako": "पैसाको",
+    "milouna": "मिलाउनु",
+    "nepal": "नेपाल",
+    "man": "मन",
+    "ki": "कि",
+    "paina": "पाइन",
+    "baki": "बाँकी",
+    "euta": "एउटा",
+    "sodhna": "सोध्न",
+    "tyo": "त्यो",
+    "timro": "तिम्रो",
+    "ra": "र",
+    "la": "ल",
+    "ni": "नि",
+    "aba": "अब",
+    "yestai": "यस्तै",
+    "garnu": "गर्नु",
+    "hait": "हैट",
+    "khatra": "खतरा",
+}
+
+_ROMAN_VOWEL_SIGNS = {
+    "aa": "ा",
+    "ai": "ै",
+    "au": "ौ",
+    "ee": "ी",
+    "ii": "ी",
+    "oo": "ू",
+    "uu": "ू",
+    "ri": "ृ",
+    "i": "ि",
+    "u": "ु",
+    "e": "े",
+    "o": "ो",
+}
+
+_ROMAN_INDEPENDENT_VOWELS = {
+    "a": "अ",
+    "aa": "आ",
+    "ai": "ऐ",
+    "au": "औ",
+    "ee": "ई",
+    "ii": "ई",
+    "oo": "ऊ",
+    "uu": "ऊ",
+    "ri": "ऋ",
+    "i": "इ",
+    "u": "उ",
+    "e": "ए",
+    "o": "ओ",
+}
+
+_ROMAN_CONSONANT_MAP = {
+    "ksh": "क्ष",
+    "chh": "छ",
+    "gh": "घ",
+    "kh": "ख",
+    "bh": "भ",
+    "dh": "ध",
+    "jh": "झ",
+    "ph": "फ",
+    "th": "थ",
+    "sh": "श",
+    "ch": "छ",
+    "ng": "ङ",
+    "ny": "ञ",
+    "tr": "त्र",
+    "gy": "ग्य",
+    "ky": "क्य",
+    "py": "प्य",
+    "ty": "त्य",
+    "dy": "द्य",
+    "my": "म्य",
+    "ry": "र्य",
+    "ly": "ल्य",
+    "sy": "स्य",
+    "vy": "व्य",
+    "hw": "ह्व",
+    "gw": "ग्व",
+    "kw": "क्व",
+    "tw": "त्व",
+    "dw": "द्व",
+    "rw": "र्व",
+    "sw": "स्व",
+    "tt": "ट्ट",
+    "dd": "ड्ड",
+    "kk": "क्क",
+    "pp": "प्प",
+    "bb": "ब्ब",
+    "mm": "म्म",
+    "nn": "न्न",
+    "ll": "ल्ल",
+    "rr": "र्र",
+    "gg": "ग्ग",
+    "x": "छ",
+    "q": "क",
+    "w": "व",
+    "f": "फ",
+    "z": "ज",
+    "v": "व",
+    "c": "च",
+    "j": "ज",
+    "k": "क",
+    "g": "ग",
+    "t": "त",
+    "d": "द",
+    "n": "न",
+    "p": "प",
+    "b": "ब",
+    "m": "म",
+    "r": "र",
+    "l": "ल",
+    "s": "स",
+    "h": "ह",
+    "y": "य",
+}
+
+_ROMAN_CONSONANT_KEYS = sorted(_ROMAN_CONSONANT_MAP, key=len, reverse=True)
+_ROMAN_VOWEL_KEYS = sorted(_ROMAN_VOWEL_SIGNS, key=len, reverse=True)
+_ROMAN_VOWEL_KEYS = tuple([k for k in _ROMAN_VOWEL_KEYS if k != "a"] + ["a"])
+
 # ── Punctuation map ──────────────────────────────────────────────────────────
 _PUNCT = {".": "।", "?": "?", "!": "!", ",": ",", ";": ";", ":": ":"}
 _DIGIT = str.maketrans("0123456789", "०१२३४५६७८९")
@@ -111,6 +277,215 @@ class Predictor:
 
         self._sos = tgt_tok.ch2id.get("<SOS>", 1)
         self._eos = tgt_tok.ch2id.get("<EOS>", 2)
+
+    @staticmethod
+    def _normalize_word(word: str) -> str:
+        return re.sub(r"[\s'’`]+", "", word.lower().strip())
+
+    @classmethod
+    def _normalize_model_input(cls, word: str) -> str:
+        normalized = cls._normalize_word(word)
+        normalized = re.sub(r"r{2,}", "r", normalized)
+        return normalized.replace("x", "ch")
+
+    @classmethod
+    def _roman_signature(cls, word: str) -> str:
+        w = cls._normalize_word(word)
+        w = w.replace("x", "chh")
+        w = w.replace("aa", "a").replace("ii", "i").replace("ee", "i")
+        w = w.replace("uu", "u").replace("oo", "u")
+        w = w.replace("ai", "e").replace("au", "o")
+        w = w.replace("chh", "ch").replace("sh", "s")
+        w = w.replace("ph", "f").replace("bh", "b")
+        w = w.replace("kh", "k").replace("gh", "g")
+        w = w.replace("th", "t").replace("dh", "d")
+        w = w.replace("jh", "j")
+        w = w.replace("ny", "n").replace("ng", "n")
+        w = re.sub(r"(.)\1+", r"\1", w)
+        return w
+
+    @classmethod
+    def _roman_to_devanagari(cls, word: str) -> str:
+        """Generic roman Nepali fallback with no word-specific rules."""
+        w = cls._normalize_word(word)
+        if not w:
+            return word
+
+        # Common search-time normalizations.
+        w = w.replace("x", "chh")
+        if w.startswith("aa"):
+            w = "a" + w[2:]
+
+        tokens: list[tuple[str, str]] = []
+        i = 0
+        n = len(w)
+        while i < n:
+            matched = False
+            for key in _ROMAN_CONSONANT_KEYS:
+                if w.startswith(key, i):
+                    tokens.append(("C", key))
+                    i += len(key)
+                    matched = True
+                    break
+            if matched:
+                continue
+
+            for key in _ROMAN_VOWEL_KEYS:
+                if w.startswith(key, i):
+                    tokens.append(("V", key))
+                    i += len(key)
+                    matched = True
+                    break
+            if matched:
+                continue
+
+            tokens.append(("O", w[i]))
+            i += 1
+
+        result: list[str] = []
+        idx = 0
+        while idx < len(tokens):
+            kind, value = tokens[idx]
+
+            if kind == "O":
+                result.append(value)
+                idx += 1
+                continue
+
+            if kind == "V":
+                if not result:
+                    result.append(_ROMAN_INDEPENDENT_VOWELS[value])
+                elif value == "a":
+                    # Internal schwa stays unwritten; terminal a becomes aa.
+                    if idx + 1 == len(tokens):
+                        result.append("ा")
+                elif value == "ai" and idx + 1 == len(tokens):
+                    result.append("ाई")
+                elif value == "au" and idx + 1 == len(tokens):
+                    result.append("ाउ")
+                else:
+                    result.append(_ROMAN_VOWEL_SIGNS.get(value, value))
+                idx += 1
+                continue
+
+            next_kind = tokens[idx + 1][0] if idx + 1 < len(tokens) else None
+            next_value = tokens[idx + 1][1] if idx + 1 < len(tokens) else None
+
+            if next_kind == "V":
+                vowel = next_value
+                if vowel == "a":
+                    if value in {"ch", "chh"}:
+                        result.append(_ROMAN_CONSONANT_MAP[value])
+                    elif idx + 2 == len(tokens):
+                        result.append(_ROMAN_CONSONANT_MAP[value] + "ा")
+                    elif (
+                        idx + 3 < len(tokens)
+                        and tokens[idx + 2][0] == "C"
+                        and tokens[idx + 2][1] == "r"
+                        and tokens[idx + 3][0] == "V"
+                        and tokens[idx + 3][1] in {"a", "ai", "e", "o", "u", "i"}
+                        and value not in {"s", "n", "tt", "dd", "kk", "pp", "bb", "mm", "ll", "rr", "gg"}
+                    ):
+                        result.append(_ROMAN_CONSONANT_MAP[value] + "ा")
+                    else:
+                        result.append(_ROMAN_CONSONANT_MAP[value])
+                    idx += 2
+                    continue
+                if vowel == "ai" and idx + 2 == len(tokens):
+                    result.append(_ROMAN_CONSONANT_MAP[value] + "ाई")
+                    idx += 2
+                    continue
+                if vowel == "au" and idx + 2 == len(tokens):
+                    result.append(_ROMAN_CONSONANT_MAP[value] + "ाउ")
+                    idx += 2
+                    continue
+                result.append(_ROMAN_CONSONANT_MAP[value] + _ROMAN_VOWEL_SIGNS.get(vowel, vowel))
+                idx += 2
+                continue
+
+            if next_kind == "C" and next_value in {"ch", "chh"}:
+                if value == "d":
+                    result.append("ढ")
+                elif value == "t":
+                    result.append("ट")
+                elif value == "n":
+                    result.append("न्")
+                elif value == "r":
+                    result.append("र्")
+                elif value == "g":
+                    result.append("ग्")
+                elif value == "l":
+                    result.append("ल्")
+                else:
+                    result.append(_ROMAN_CONSONANT_MAP[value] + "्")
+                idx += 1
+                continue
+
+            if next_kind == "C":
+                result.append(_ROMAN_CONSONANT_MAP[value] + "्")
+                idx += 1
+                continue
+
+            result.append(_ROMAN_CONSONANT_MAP[value])
+            idx += 1
+
+        text = "".join(result)
+        text = text.replace("ँा", "ाँ")
+        return text
+
+    def _model_only(self, roman: str, use_beam: bool = True) -> str:
+        src_ids = self.src_tok.encode(roman, add_sos=False, add_eos=True)
+        eow_idx = self.tgt_tok.ch2id.get("<EOW>")
+        if use_beam:
+            out_ids = beam_search(
+                self.model, src_ids, self._sos, self._eos, self.device,
+                beam_width=self.beam_width,
+                repetition_penalty=self.rep_pen,
+                eow_idx=eow_idx,
+            )
+        else:
+            out_ids = greedy_decode(
+                self.model, src_ids, self._sos, self._eos, self.device,
+                repetition_penalty=self.rep_pen,
+                eow_idx=eow_idx,
+            )
+        return self.tgt_tok.decode(out_ids)
+
+    def _resolve_word(self, roman: str, use_beam: bool = True) -> tuple[str, str]:
+        w = self._normalize_word(roman)
+        if not w:
+            return roman, "RAW"
+
+        if w in _COMMON_WORD_OVERRIDES:
+            return _COMMON_WORD_OVERRIDES[w], "OVERRIDE"
+
+        if w in self.word_dict:
+            return self.word_dict[w], "DICT"
+
+        corrected = self._spell_correct(w)
+        if corrected and corrected in self.word_dict:
+            return self.word_dict[corrected], "SPELL"
+
+        model_input = self._normalize_model_input(w)
+        position_encoding = getattr(
+            getattr(getattr(self, "model", None), "pos_enc", None), "pe", None
+        )
+        if (
+            position_encoding is not None
+            and len(model_input) + 1 > position_encoding.size(0)
+        ):
+            transliterated = self._roman_to_devanagari(w)
+            if transliterated:
+                return transliterated, "TRANSLIT"
+
+        predicted = self._model_only(model_input, use_beam=use_beam)
+        if predicted:
+            return predicted, "MODEL"
+
+        transliterated = self._roman_to_devanagari(w)
+        if transliterated:
+            return transliterated, "TRANSLIT"
+        return predicted, "MODEL"
 
     # ── Factory ──────────────────────────────────────────────────────────────
     @classmethod
@@ -325,42 +700,27 @@ class Predictor:
         return best_w if best_w is not None else None
 
     # ── Single-word transliteration ──────────────────────────────────────────
-    def _word(self, roman: str, use_beam: bool = True,
-              verbose: bool = False) -> str:
-        w = roman.lower().strip()
+    def _word(
+        self,
+        roman: str,
+        use_beam: bool = True,
+        verbose: bool = False,
+        previous_word: str | None = None,
+    ) -> str:
+        w = self._normalize_word(roman)
         if not w:
             return roman
 
-        # Layer 1: exact dict lookup
-        if w in self.word_dict:
-            if verbose:
-                print(f"  {roman:<28} → {self.word_dict[w]:<20} [DICT]")
-            return self.word_dict[w]
-
-        # Layer 2: spell correction
-        corrected = self._spell_correct(w)
-        if corrected and corrected in self.word_dict:
-            result = self.word_dict[corrected]
-            if verbose:
-                print(f"  {roman:<28} → {result:<20} [SPELL→{corrected}]")
-            return result
-
-        # Layer 3: neural model
-        src_ids = self.src_tok.encode(w, add_sos=True, add_eos=True)
-        if use_beam:
-            out_ids = beam_search(
-                self.model, src_ids, self._sos, self._eos, self.device,
-                beam_width=self.beam_width,
-                repetition_penalty=self.rep_pen,
-            )
+        if w == "ma" and self._normalize_word(previous_word or "") == "k":
+            result, source = "म", "OVERRIDE"
         else:
-            out_ids = greedy_decode(
-                self.model, src_ids, self._sos, self._eos, self.device,
-                repetition_penalty=self.rep_pen,
-            )
-        result = self.tgt_tok.decode(out_ids)
+            result, source = self._resolve_word(w, use_beam=use_beam)
         if verbose:
-            print(f"  {roman:<28} → {result:<20} [MODEL]")
+            if source == "SPELL":
+                corrected = self._spell_correct(w)
+                print(f"  {roman:<28} → {result:<20} [SPELL→{corrected}]")
+            else:
+                print(f"  {roman:<28} → {result:<20} [{source}]")
         return result
     
         
@@ -371,7 +731,7 @@ class Predictor:
         use_beam: bool = True
     ) -> list[dict]:
 
-        w = roman.lower().strip()
+        w = self._normalize_word(roman)
 
         if not w:
             return []
@@ -384,6 +744,14 @@ class Predictor:
                 "word": self.word_dict[w],
                 "score": 1.0,
                 "source": "DICT"
+            })
+
+        transliterated = self._roman_to_devanagari(w)
+        if transliterated:
+            suggestions.append({
+                "word": transliterated,
+                "score": 0.55,
+                "source": "TRANSLIT"
             })
 
         # Spell candidates
@@ -415,22 +783,17 @@ class Predictor:
                         "source": "SPELL"
                     })
 
-        # Neural prediction
-        try:
-
-            prediction = self._word(
-                w,
-                use_beam=use_beam
-            )
-
-            suggestions.append({
-                "word": prediction,
-                "score": 0.9,
-                "source": "MODEL"
-            })
-
-        except Exception:
-            pass
+        # Best available prediction from the current inference stack.
+        prediction, source = self._resolve_word(w, use_beam=use_beam)
+        source_score = {
+            "DICT": 1.0, "OVERRIDE": 1.0, "SPELL": 0.8,
+            "MODEL": 0.9, "TRANSLIT": 0.55,
+        }
+        suggestions.append({
+            "word": prediction,
+            "score": source_score.get(source, 0.0),
+            "source": source
+        })
 
         # Remove duplicates
         seen = set()
@@ -457,74 +820,84 @@ class Predictor:
 
         return unique[:top_k]
 
+    # ── Sentence transliteration ─────────────────────────────────────────────
+    def translate(self, text: str, use_beam: bool = True,
+                  verbose: bool = False) -> str:
+        """Transliterate a Roman Nepali sentence to Devanagari."""
+        if not text or not text.strip():
+            return text
 
+        tokens = self._tokenise(text)
+        if verbose:
+            print(f"\nInput : {text}")
+            print("─" * 55)
+        out: list[str] = []
+        previous_word: str | None = None
+        for kind, val in tokens:
+            if kind == "word":
+                out.append(
+                    self._word(
+                        val,
+                        use_beam=use_beam,
+                        verbose=verbose,
+                        previous_word=previous_word,
+                    )
+                )
+                previous_word = val
+            elif kind == "number":
+                out.append(val.translate(_DIGIT))
+                previous_word = None
+            elif kind == "space":
+                out.append(" ")
+            elif kind == "punct":
+                out.append(_PUNCT.get(val, val))
+                previous_word = None
+            else:
+                out.append(val)
+                previous_word = None
+        result = "".join(out).strip()
+        if verbose:
+            print("─" * 55)
+            print(f"Output: {result}\n")
+        return result
 
-        # ── Sentence transliteration ─────────────────────────────────────────────
-        def translate(self, text: str, use_beam: bool = True,
-                    verbose: bool = False) -> str:
-            """Transliterate a Roman Nepali sentence to Devanagari."""
-            if not text or not text.strip():
-                return text
+    def translate_batch(self, texts: list[str], use_beam: bool = True) -> list[str]:
+        return [self.translate(t, use_beam=use_beam) for t in texts]
 
-            tokens = self._tokenise(text)
-            if verbose:
-                print(f"\nInput : {text}")
-                print("─" * 55)
-            out: list[str] = []
-            for kind, val in tokens:
-                if kind == "word":
-                    out.append(self._word(val, use_beam=use_beam, verbose=verbose))
-                elif kind == "number":
-                    out.append(val.translate(_DIGIT))
-                elif kind == "space":
-                    out.append(" ")
-                elif kind == "punct":
-                    out.append(_PUNCT.get(val, val))
+    # ── Tokeniser ─────────────────────────────────────────────────────────────
+    @staticmethod
+    def _tokenise(text: str) -> list[tuple[str, str]]:
+        tokens: list[tuple[str, str]] = []
+        buf: list[str] = []
+
+        def flush():
+            if buf:
+                tokens.append(("word", "".join(buf)))
+                buf.clear()
+
+        for ch in text:
+            if ch.isalpha() or ch == "'":
+                buf.append(ch)
+            else:
+                flush()
+                if ch.isdigit():
+                    tokens.append(("number", ch))
+                elif ch == " ":
+                    tokens.append(("space", " "))
+                elif ch in ".!?,;:":
+                    tokens.append(("punct", ch))
                 else:
-                    out.append(val)
-            result = "".join(out).strip()
-            if verbose:
-                print("─" * 55)
-                print(f"Output: {result}\n")
-            return result
+                    tokens.append(("other", ch))
+        flush()
 
-        def translate_batch(self, texts: list[str], use_beam: bool = True) -> list[str]:
-            return [self.translate(t, use_beam=use_beam) for t in texts]
-
-        # ── Tokeniser ─────────────────────────────────────────────────────────────
-        @staticmethod
-        def _tokenise(text: str) -> list[tuple[str, str]]:
-            tokens: list[tuple[str, str]] = []
-            buf: list[str] = []
-
-            def flush():
-                if buf:
-                    tokens.append(("word", "".join(buf)))
-                    buf.clear()
-
-            for ch in text:
-                if ch.isalpha() or ch == "'":
-                    buf.append(ch)
-                else:
-                    flush()
-                    if ch.isdigit():
-                        tokens.append(("number", ch))
-                    elif ch == " ":
-                        tokens.append(("space", " "))
-                    elif ch in ".!?,;:":
-                        tokens.append(("punct", ch))
-                    else:
-                        tokens.append(("other", ch))
-            flush()
-
-            # Merge consecutive digits
-            merged: list[list] = []
-            for k, v in tokens:
-                if merged and merged[-1][0] == "number" and k == "number":
-                    merged[-1][1] += v
-                else:
-                    merged.append([k, v])
-            return [(k, v) for k, v in merged]
+        # Merge consecutive digits
+        merged: list[list] = []
+        for k, v in tokens:
+            if merged and merged[-1][0] == "number" and k == "number":
+                merged[-1][1] += v
+            else:
+                merged.append([k, v])
+        return [(k, v) for k, v in merged]
 
 
 # ── Evaluation helper ─────────────────────────────────────────────────────────

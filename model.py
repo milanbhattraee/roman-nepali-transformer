@@ -3,11 +3,9 @@ model.py — Transformer Seq2Seq for Roman Nepali → Devanagari
 
 Fixes applied
 ─────────────
-1. greedy_decode / beam_search: repetition_penalty parameter stops the
-   "last character repeating forever" bug. Any token that appears in the
-   recent output has its logit divided by the penalty before argmax/topk.
-2. max_len is capped at min(src_len*3, absolute_max) so the decoder
-   can never run away beyond 3× the source length.
+1. greedy_decode / beam_search: repetition_penalty discourages recently
+   generated tokens using sign-aware logit scaling.
+2. Decoding stops at EOS or EOW and is bounded by the positional encoding.
 3. Weight tying: output_proj.weight = tgt_embed.weight (always, not just
    when tgt_vocab_size == d_model which is almost never true).
 4. _init_weights skips embedding tables (they use PyTorch's good default
@@ -153,6 +151,11 @@ class Seq2SeqTransformer(nn.Module):
 
 
 # ── Greedy decoding ──────────────────────────────────────────────────────────
+def _auto_max_len(model: Seq2SeqTransformer, src_len: int) -> int:
+    position_limit = model.pos_enc.pe.size(0) - 1
+    return min(max(src_len * 3, 15), position_limit)
+
+
 @torch.no_grad()
 def greedy_decode(
     model:              Seq2SeqTransformer,
@@ -162,16 +165,17 @@ def greedy_decode(
     device:             torch.device,
     max_len:            int   = 0,        # 0 → auto (3× source length)
     repetition_penalty: float = 1.3,      # >1 discourages repeating recent tokens
+    eow_idx:            int | None = 4,
 ) -> list[int]:
     """
     Greedy decoder with repetition penalty.
 
-    repetition_penalty: divide logit by this value for any token that
-    appeared in the last 3 output positions. Eliminates "last char loops".
+    Repeated positive logits are divided by the penalty; negative logits
+    are multiplied by it so both are discouraged.
     """
     model.eval()
     if max_len <= 0:
-        max_len = max(len(src_ids) * 3, 15)
+        max_len = _auto_max_len(model, len(src_ids))
 
     src     = torch.tensor([src_ids], dtype=torch.long, device=device)
     src_pad = src.eq(model.pad_idx)
@@ -188,12 +192,17 @@ def greedy_decode(
 
         # Apply repetition penalty on recent tokens
         if repetition_penalty > 1.0 and output:
-            for prev in set(output[-4:]):                 # last 4 tokens
-                step_logits[prev] = step_logits[prev] / repetition_penalty
+            repeated = list(set(output[-4:]))
+            repeated_logits = step_logits[repeated]
+            step_logits[repeated] = torch.where(
+                repeated_logits < 0,
+                repeated_logits * repetition_penalty,
+                repeated_logits / repetition_penalty,
+            )
 
         next_id: int = step_logits.argmax().item()        # type: ignore
 
-        if next_id == eos_idx:
+        if next_id == eos_idx or next_id == eow_idx:
             break
         output.append(next_id)
         tgt = torch.cat(
@@ -217,6 +226,7 @@ def beam_search(
     len_penalty:        float = 0.6,
     repetition_penalty: float = 1.3,\
     return_all:         bool  = False,
+    eow_idx:            int | None = 4,
 ) -> list[int]:
     """
     Beam search with repetition penalty and source-relative length cap.
@@ -224,7 +234,7 @@ def beam_search(
     """
     model.eval()
     if max_len <= 0:
-        max_len = max(len(src_ids) * 3, 15)
+        max_len = _auto_max_len(model, len(src_ids))
 
     src     = torch.tensor([src_ids], dtype=torch.long, device=device)
     src_pad = src.eq(model.pad_idx)
@@ -248,8 +258,13 @@ def beam_search(
 
             # Repetition penalty on recent generated tokens (exclude SOS)
             if repetition_penalty > 1.0 and len(seq) > 1:
-                for prev in set(seq[-4:]):
-                    step[prev] = step[prev] / repetition_penalty
+                repeated = list(set(seq[1:][-4:]))
+                repeated_logits = step[repeated]
+                step[repeated] = torch.where(
+                    repeated_logits < 0,
+                    repeated_logits * repetition_penalty,
+                    repeated_logits / repetition_penalty,
+                )
 
             log_p       = F.log_softmax(step, dim=-1)
             top_lp, top = log_p.topk(beam_width)
@@ -258,10 +273,11 @@ def beam_search(
                 new_seq   = seq + [tid]
                 new_score = score + lp
 
-                if tid == eos_idx:
-                    gen_len = len(new_seq) - 1          # exclude SOS
+                if tid == eos_idx or tid == eow_idx:
+                    generated = new_seq[1:-1]
+                    gen_len = len(generated)
                     penalty = ((5 + gen_len) / 6) ** len_penalty
-                    completed.append((new_score / penalty, new_seq[1:-1]))
+                    completed.append((new_score / penalty, generated))
                 else:
                     candidates.append((new_score, new_seq))
 
@@ -280,9 +296,14 @@ def beam_search(
     
     if return_all:
         return beams[:beam_width]
-    
-    return beams[0][0]
-    # return beams[0][1][1:] if beams else []
+
+    if not beams:
+        return []
+    sequence = beams[0][1][1:]
+    for stop_idx in (eos_idx, eow_idx):
+        if stop_idx is not None and stop_idx in sequence:
+            sequence = sequence[:sequence.index(stop_idx)]
+    return sequence
 
 
 def count_parameters(model: nn.Module) -> int:

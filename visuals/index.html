@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f7fb">
+    <title>Roman Nepali Converter</title>
+    <link rel="stylesheet" href="/visuals/styles.css">
+    <script src="/visuals/app.js" defer></script>
+  </head>
+  <body>
+    <main class="page-shell">
+      <header class="page-header">
+        <p class="eyebrow">ROMAN NEPALI · DEVANAGARI</p>
+        <h1>Write it in Nepali</h1>
+        <p class="intro">Type Roman Nepali and convert it into Devanagari.</p>
+      </header>
+
+      <form class="converter-card" id="translate-form">
+        <div class="field-heading">
+          <label for="roman-input">Roman Nepali</label>
+          <span class="character-count" id="character-count">0 / 100,000</span>
+        </div>
+        <textarea
+          id="roman-input"
+          name="text"
+          placeholder="Try: k xa khabar"
+          spellcheck="false"
+          autocapitalize="off"
+          autocomplete="off"
+          aria-describedby="character-count status"
+          required
+        ></textarea>
+
+        <div class="form-footer">
+          <span class="limit-note">Up to 100,000 characters</span>
+          <div class="button-row">
+            <button class="button button-secondary" id="clear-button" type="button">
+              Clear
+            </button>
+            <button class="button button-primary" id="convert-button" type="submit" disabled>
+              Convert
+              <span aria-hidden="true">→</span>
+            </button>
+          </div>
+        </div>
+
+        <p class="status-message" id="status" role="status" aria-live="polite">
+          Your translation will appear below.
+        </p>
+
+        <section class="result-section" aria-labelledby="result-label">
+          <div class="field-heading">
+            <label id="result-label" for="devanagari-output">Devanagari</label>
+            <button class="copy-button" id="copy-button" type="button" disabled>
+              Copy
+            </button>
+          </div>
+          <textarea
+            id="devanagari-output"
+            rows="5"
+            readonly
+            aria-live="polite"
+            placeholder="तपाईंको अनुवाद यहाँ देखिनेछ"
+          ></textarea>
+        </section>
+      </form>
+
+      <footer class="page-footer">
+        Powered by the Roman Nepali transliteration model
+      </footer>
+    </main>
+  </body>
+</html>
