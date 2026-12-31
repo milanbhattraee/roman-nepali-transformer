@@ -1,0 +1,8 @@
+Django>=5.2,<6.0
+numpy>=2.0
+waitress>=3.0
+PySide6-Essentials>=6.7
+pyobjc-framework-Quartz>=11; sys_platform == "darwin"
+pyobjc-framework-ApplicationServices>=11; sys_platform == "darwin"
+pyobjc-framework-Cocoa>=11; sys_platform == "darwin"
+comtypes>=1.4; sys_platform == "win32"

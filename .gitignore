@@ -1,8 +1,11 @@
-cat <<EOF > .gitignore
 __pycache__/
 .DS_Store
+.venv/
+build/
+dist/
 data/
+# Trained model and dictionary: not published. See README, "Model files".
 models/word_dictionary.json
+models/*.npz
 models/*.pt
 models/*.pth
-EOF

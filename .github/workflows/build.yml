@@ -1,0 +1,52 @@
+name: Build apps
+on: [push, workflow_dispatch]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      has_model: ${{ steps.model.outputs.has_model }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: model
+        run: |
+          if [ -f models/engine.npz ] && [ -f models/wordlist.npz ] && [ -f models/word_dictionary.json ]; then
+            echo "has_model=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_model=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Model files are not in the repository, so nothing is built."
+          fi
+
+  build:
+    needs: check
+    if: needs.check.outputs.has_model == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, output: "dist/Nepali Typing", program: "dist/Nepali Typing/Nepali Typing.exe" }
+          - { os: macos-latest, output: "dist/Nepali-Typing-mac.zip", program: "dist/Nepali Typing.app/Contents/MacOS/Nepali Typing" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt pyinstaller
+      - run: python -m unittest tests.test_engine tests.test_session tests.test_platform
+      - run: python api/manage.py test roman_nepali_api
+      - run: pyinstaller packaging/app.spec --noconfirm --log-level WARN
+      - name: Check the packaged program
+        run: '"${{ matrix.program }}" --self-test'
+      - name: Zip the Mac app (keeps permissions and links)
+        if: runner.os == 'macOS'
+        run: ditto -c -k --keepParent "dist/Nepali Typing.app" "${{ matrix.output }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nepali-Typing-${{ runner.os }}
+          path: ${{ matrix.output }}
